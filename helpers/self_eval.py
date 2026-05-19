@@ -177,6 +177,45 @@ def evaluate(edl_path: Path, rendered: Path) -> dict:
         f_mid = _extract_frame(rendered, duration / 2, tmp / "fmid.png")
         checks["mid_frame"] = {"path": str(f_mid), "exists": f_mid.exists()}
 
+        # Caption overflow check — verify no burned-in text within L/R safe margins
+        # The check looks at the bottom half of the frame (where captions typically live for
+        # most format profiles); for split-seam reels, this catches the seam zone too.
+        if vstream:
+            cap = (edl.get("captions") or {})
+            profile = cap.get("profile", "")
+            # margin sizes mirror caption_style.py PROFILES
+            margins = {"reel_pop_3word": 120, "podcast_2word_pop": 120, "tutorial_line": 120,
+                       "explainer_karaoke": 200, "square_center": 120}
+            margin_px = margins.get(profile, 100)
+            overflow_samples: list[dict] = []
+            # Sample 3 caption-overlap times — at 25%, 50%, 75% through the video
+            for st in (duration * 0.25, duration * 0.5, duration * 0.75):
+                fp = _extract_frame(rendered, st, tmp / f"cap_{int(st*1000)}.png")
+                with Image.open(fp) as im:
+                    w, h = im.size
+                    # Bottom half (or whole frame for non-split-screen)
+                    band_top = h // 2 if (edl.get("video_tracks") and len(edl["video_tracks"]) >= 2) else 0
+                    left = im.crop((0, band_top, margin_px, h)).convert("L")
+                    right = im.crop((w - margin_px, band_top, w, h)).convert("L")
+                    left_max = max(left.getdata()) if left.size[0] else 0
+                    right_max = max(right.getdata()) if right.size[0] else 0
+                    # If pixel > 240 (near-white text), caption is overflowing into margin
+                    left_ok = left_max < 240
+                    right_ok = right_max < 240
+                    overflow_samples.append({
+                        "t": round(st, 2),
+                        "left_margin_clean": left_ok, "left_max": left_max,
+                        "right_margin_clean": right_ok, "right_max": right_max,
+                    })
+            checks["caption_overflow"] = overflow_samples
+            failed_overflow = [s for s in overflow_samples if not (s["left_margin_clean"] and s["right_margin_clean"])]
+            # Only escalate if a majority of samples show overflow (single frame may catch a
+            # bright UI element behind the caption, not the caption itself)
+            if len(failed_overflow) > len(overflow_samples) // 2:
+                issues.append(
+                    f"caption overflow into {margin_px}px L/R margins: {len(failed_overflow)} of {len(overflow_samples)} samples"
+                )
+
     verdict = {"ok": len(issues) == 0, "issues": issues, "checks": checks}
     return verdict
 

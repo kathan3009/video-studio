@@ -110,22 +110,129 @@ def _openai_say(text: str, voice: str, out: Path) -> Path:
     return out
 
 
+PIPER_MODEL_DIR = Path.home() / ".video-studio" / "piper-voices"
+
+# Piper voice ID → filename stem on HuggingFace huggingface.co/rhasspy/piper-voices
+PIPER_VOICES: dict[str, str] = {
+    "amy":     "en_US-amy-medium",
+    "ryan":    "en_US-ryan-medium",
+    "lessac":  "en_US-lessac-medium",
+    "joe":     "en_US-joe-medium",
+    "kathleen":"en_US-kathleen-low",
+    "alan":    "en_GB-alan-medium",
+}
+
+
+def _ensure_piper_voice(voice: str) -> tuple[Path, Path]:
+    """Download a Piper voice model + config if not already present. Returns (model.onnx, model.json)."""
+    import urllib.request
+    stem = PIPER_VOICES.get(voice, voice)
+    PIPER_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    onnx_path = PIPER_MODEL_DIR / f"{stem}.onnx"
+    json_path = PIPER_MODEL_DIR / f"{stem}.onnx.json"
+    if not onnx_path.exists() or not json_path.exists():
+        # HuggingFace URL layout: rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx
+        parts = stem.split("-")
+        if len(parts) < 3:
+            raise RuntimeError(f"piper voice id {stem!r} not understood")
+        lang_full = parts[0]                          # en_US
+        lang_top = lang_full.split("_")[0]            # en
+        voice_name = parts[1]                         # amy
+        quality = parts[2]                            # medium
+        base = (f"https://huggingface.co/rhasspy/piper-voices/resolve/main/"
+                f"{lang_top}/{lang_full}/{voice_name}/{quality}/{stem}")
+        print(f"[tts] downloading piper voice {stem}…", file=sys.stderr)
+        urllib.request.urlretrieve(f"{base}.onnx", onnx_path)
+        urllib.request.urlretrieve(f"{base}.onnx.json", json_path)
+    return onnx_path, json_path
+
+
 def _piper_say(text: str, voice: str, out: Path) -> Path:
-    # piper requires a downloaded model; this is a best-effort wrapper
+    """Synthesize with Piper. Requires `piper-tts` (uv pip install '.[tts-local]')."""
     try:
-        import piper
-    except Exception as e:  # pragma: no cover
-        raise RuntimeError(f"piper not installed: {e}")
-    raise NotImplementedError(
-        "Piper requires a downloaded voice model. "
-        "Run `piper --download-voice en_US-amy-medium` then set engine='piper' with voice='amy'."
-    )
+        from piper import PiperVoice  # type: ignore
+    except Exception as e:
+        raise RuntimeError(
+            f"piper-tts not installed: {e}. Run: uv pip install 'piper-tts'"
+        )
+    import wave
+
+    onnx, _cfg = _ensure_piper_voice(voice)
+    piper_voice = PiperVoice.load(str(onnx))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)  # 16-bit
+        wf.setframerate(piper_voice.config.sample_rate)
+        for chunk in piper_voice.synthesize(text):
+            # New piper API yields AudioChunk; older yields bytes
+            data = getattr(chunk, "audio_int16_bytes", None) or chunk
+            wf.writeframes(data)
+    return out
 
 
 def _kokoro_say(text: str, voice: str, out: Path) -> Path:
-    raise NotImplementedError(
-        "Kokoro requires manual model download. See https://github.com/thewh1teagle/kokoro-onnx for setup."
-    )
+    """Synthesize with Kokoro-82M (free, ~ElevenLabs quality).
+
+    Requires the kokoro-onnx model files. On first call this downloads:
+        kokoro-v0_19.onnx       (~330 MB)
+        voices.bin              (~5 MB)
+    to ~/.video-studio/kokoro-models/, then synthesizes.
+    """
+    try:
+        from kokoro_onnx import Kokoro  # type: ignore
+    except Exception as e:
+        raise RuntimeError(
+            f"kokoro-onnx not installed: {e}. Run: uv pip install kokoro-onnx soundfile"
+        )
+    import urllib.request
+    import soundfile as sf  # type: ignore
+
+    base_dir = Path.home() / ".video-studio" / "kokoro-models"
+    base_dir.mkdir(parents=True, exist_ok=True)
+    model_path = base_dir / "kokoro-v0_19.onnx"
+    voices_path = base_dir / "voices.bin"
+    if not model_path.exists():
+        print("[tts] downloading kokoro model…", file=sys.stderr)
+        urllib.request.urlretrieve(
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files/kokoro-v0_19.onnx",
+            model_path,
+        )
+    if not voices_path.exists():
+        print("[tts] downloading kokoro voices…", file=sys.stderr)
+        urllib.request.urlretrieve(
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files/voices.bin",
+            voices_path,
+        )
+
+    kokoro = Kokoro(str(model_path), str(voices_path))
+    # Kokoro voice IDs use the af_/am_/bf_/bm_ prefix; map our friendly aliases.
+    voice_id = {"nova": "af_bella", "onyx": "am_michael", "alloy": "af_sarah",
+                "fable": "bf_emma", "echo": "bm_george", "shimmer": "af_nicole"}.get(voice, voice)
+    samples, sample_rate = kokoro.create(text, voice=voice_id, speed=1.0, lang="en-us")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(out), samples, sample_rate)
+    return out
+
+
+def _xtts_say(text: str, voice: str, reference_audio: Path | None, out: Path) -> Path:
+    """Synthesize with Coqui XTTS-v2 voice cloning.
+
+    Requires reference_audio (~30s of clear speech) for voice cloning. Coqui TTS pulls
+    a heavy model on first run; runs on CPU or GPU.
+    """
+    try:
+        from TTS.api import TTS  # type: ignore
+    except Exception as e:
+        raise RuntimeError(
+            f"Coqui TTS not installed: {e}. Run: uv pip install '.[tts-clone]'"
+        )
+    if not reference_audio or not reference_audio.exists():
+        raise RuntimeError("XTTS requires --reference-audio (30s wav for voice cloning)")
+    tts = TTS(model_name="tts_models/multilingual/multi-dataset/xtts_v2", progress_bar=False, gpu=False)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tts.tts_to_file(text=text, speaker_wav=str(reference_audio), language="en", file_path=str(out))
+    return out
 
 
 def synthesize(
@@ -162,6 +269,8 @@ def synthesize(
                     _piper_say(b["text"], voice, p)
                 elif resolved == "kokoro":
                     _kokoro_say(b["text"], voice, p)
+                elif resolved == "xtts":
+                    _xtts_say(b["text"], voice, reference_audio, p)
                 else:
                     raise RuntimeError(f"unknown engine {resolved!r}")
             parts.append(p)

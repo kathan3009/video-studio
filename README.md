@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="static/video-studio-banner.png" alt="video-studio" width="100%">
+  <img src="static/video-studio-banner.svg" alt="video-studio" width="100%">
 </p>
 
 # video-studio

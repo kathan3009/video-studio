@@ -26,11 +26,18 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$MODE" == "asciinema" ]]; then
-  command -v asciinema >/dev/null || { echo "install asciinema first"; exit 1; }
+  command -v asciinema >/dev/null || { echo "install asciinema first (brew install asciinema)"; exit 1; }
+  command -v agg >/dev/null || { echo "install agg (asciinema gif generator): brew install agg"; exit 1; }
   CAST="${OUT%.mp4}.cast"
+  GIF="${OUT%.mp4}.gif"
+  echo "Recording terminal session for ${DUR}s. Type your commands, then exit when done."
   asciinema rec -t "$DUR" "$CAST"
-  # TODO(P3): convert .cast → svg → mp4 via svg-term-cli + ffmpeg
-  echo "wrote $CAST (mp4 conversion TODO)"
+  # Convert .cast → .gif via agg, then .gif → .mp4 via ffmpeg
+  agg --font-size 28 --theme monokai "$CAST" "$GIF"
+  FFMPEG="${FFMPEG:-/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg}"
+  [[ -x "$FFMPEG" ]] || FFMPEG="ffmpeg"
+  "$FFMPEG" -y -v error -i "$GIF" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart "$OUT"
+  echo "wrote $OUT (also kept $CAST and $GIF)"
 else
   # Reuse the desktop recorder for full-display capture; cropping to the terminal happens
   # in post via ffmpeg crop filter (the EDL annotates the rect).

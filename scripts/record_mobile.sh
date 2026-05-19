@@ -16,9 +16,18 @@ PLATFORM="${3:---ios}"
 
 case "$PLATFORM" in
   --ios)
-    command -v idb >/dev/null || { echo "install idb first: brew tap facebook/fb && brew install idb-companion"; exit 1; }
-    # TODO(P3): use idb video record + timeout
-    echo "TODO(P3): iOS recording via idb"; exit 2 ;;
+    command -v xcrun >/dev/null || { echo "Xcode command-line tools required for iOS sim recording"; exit 1; }
+    # Prefer `xcrun simctl io booted recordVideo` (built into Xcode, no idb needed).
+    BOOTED=$(xcrun simctl list devices booted | awk '/Booted/ {print $NF; exit}' | tr -d '()')
+    [[ -n "$BOOTED" ]] || { echo "No booted iOS simulator. Boot one in Simulator.app first."; exit 1; }
+    echo "Recording iOS simulator ${BOOTED} for ${DUR}s → $OUT"
+    # recordVideo blocks; we send SIGINT after DUR seconds to stop cleanly.
+    xcrun simctl io booted recordVideo --codec h264 --force "$OUT" &
+    REC_PID=$!
+    sleep "$DUR"
+    kill -INT $REC_PID
+    wait $REC_PID 2>/dev/null || true
+    echo "wrote $OUT" ;;
   --android)
     command -v scrcpy >/dev/null || { echo "install scrcpy first: brew install scrcpy"; exit 1; }
     timeout "$DUR" scrcpy --record="$OUT" --no-display || true

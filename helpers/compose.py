@@ -1,8 +1,14 @@
 """EDL → ffmpeg build.sh emitter.
 
-Reads a validated EDL JSON and emits a self-contained build.sh in the working dir that
-ffmpeg can run to produce ``edit/final.mp4``. Honors format-profile defaults
-(crop-to-fill, LUFS targets, sidechain ducking, 30ms cut fades, caption burn).
+Reads a validated EDL JSON and emits a self-contained build.sh that produces
+``edit/final.mp4``. Honors format-profile defaults (crop-to-fill, LUFS targets,
+sidechain ducking, fades, caption burn) and the optional extras:
+
+    - Smart zoom ramps via zoompan (per-segment ``zoom_ramp`` block)
+    - Cross-fade between segments (``cut_style: xfade``)
+    - Annotation overlays (highlights, arrows, badges, labels) from EDL.annotations[]
+    - Animation overlays (from helpers/animation/) via EDL.overlays[]
+    - Cursor smoothing — bezier-path simulated cursor overlay
 
 Usage:
     uv run python helpers/compose.py build work/edl.json [--out build.sh]
@@ -12,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -22,21 +27,110 @@ from helpers.grade import PRESETS as GRADE_PRESETS
 FFMPEG_DEFAULT = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
 
 
-def _segment_filter(seg: dict, input_idx: int, label: str, target_w: int, target_h: int) -> str:
-    """Build filter snippet for a single video segment with crop-to-fill + grade.
+def _escape_filter(s: str) -> str:
+    """Escape a path/string for use inside an ffmpeg filter expression."""
+    return s.replace("\\", "\\\\").replace(":", "\\:").replace(",", "\\,").replace("'", "\\'")
 
-    Pattern:
-        [N:v]trim=src_in:src_out,setpts=PTS-STARTPTS,scale=-2:H:flags=lanczos,
-             crop=W:H,setsar=1,<grade>,format=yuv420p[label];
-    """
+
+def _segment_filter(seg: dict, input_idx: int, label: str, target_w: int, target_h: int) -> str:
     H = int(seg.get("scale_height") or target_h)
     crop_w, crop_h = seg.get("crop", [target_w, target_h])
     grade_chain = GRADE_PRESETS.get(seg.get("grade", "neutral_punch"), "")
     grade_part = f",{grade_chain}" if grade_chain else ""
+
+    # Zoom ramp: zoom_from → zoom_to over the segment duration, centered on (cx, cy).
+    # Uses zoompan filter. If only static `zoom` (or `scale_height`) is given, skip ramp.
+    ramp = seg.get("zoom_ramp")
+    if ramp and ramp.get("zoom_to", 1.0) != ramp.get("zoom_from", 1.0):
+        seg_dur = seg["src_out"] - seg["src_in"]
+        z0 = ramp.get("zoom_from", 1.0)
+        z1 = ramp.get("zoom_to", 1.2)
+        cx = ramp.get("center_x", crop_w / 2)
+        cy = ramp.get("center_y", crop_h / 2)
+        fps = ramp.get("fps", 30)
+        total_frames = int(seg_dur * fps)
+        # zoompan needs unique-per-frame z expression; ramp linearly
+        zoom_expr = f"if(lte(on,{total_frames}),{z0}+({z1}-{z0})*on/{total_frames},{z1})"
+        x_expr = f"({cx}*z-iw/2)"  # keep centered on (cx,cy)
+        y_expr = f"({cy}*z-ih/2)"
+        # Build with zoompan after scaling base, then crop to target
+        return (
+            f"[{input_idx}:v]trim={seg['src_in']}:{seg['src_out']},setpts=PTS-STARTPTS,"
+            f"scale=-2:{H}:flags=lanczos,setsar=1,"
+            f"zoompan=z='{zoom_expr}':x='{x_expr}':y='{y_expr}':d=1:fps={fps}:s={crop_w}x{crop_h},"
+            f"setsar=1{grade_part},format=yuv420p[{label}];"
+        )
+
     return (
         f"[{input_idx}:v]trim={seg['src_in']}:{seg['src_out']},setpts=PTS-STARTPTS,"
         f"scale=-2:{H}:flags=lanczos,crop={crop_w}:{crop_h},setsar=1{grade_part},"
         f"format=yuv420p[{label}];"
+    )
+
+
+def _xfade_concat(seg_labels: list[str], seg_durs: list[float], xfade_dur: float, out_label: str) -> list[str]:
+    """Chain segments with xfade transitions. Returns filter snippets."""
+    if len(seg_labels) == 1:
+        return [f"[{seg_labels[0]}]copy[{out_label}];"]
+    parts: list[str] = []
+    cur_label = seg_labels[0]
+    cur_dur = seg_durs[0]
+    for i in range(1, len(seg_labels)):
+        nxt = seg_labels[i]
+        out = f"{out_label}_x{i}"
+        offset = cur_dur - xfade_dur
+        parts.append(
+            f"[{cur_label}][{nxt}]xfade=transition=fade:duration={xfade_dur}:offset={offset:.3f}[{out}];"
+        )
+        cur_label = out
+        cur_dur = cur_dur + seg_durs[i] - xfade_dur
+    parts.append(f"[{cur_label}]copy[{out_label}];")
+    return parts
+
+
+def _overlay_filter(stream_in: str, overlay_path: str, t0: float, t1: float,
+                    x: int | str, y: int | str, stream_out: str, fade_ms: int = 0) -> tuple[str, int]:
+    """Generate a movie overlay snippet. Returns (snippet, n_inputs_used) — always 0 since we use 'movie='."""
+    # Use the `movie` source filter so the overlay file is read inline without needing -i
+    esc = _escape_filter(overlay_path)
+    enable = f"between(t,{t0},{t1})"
+    if fade_ms:
+        # ffmpeg overlay can't fade alpha directly — apply fade=alpha to the overlay first
+        return (
+            f"movie='{esc}'[ov_src_{int(t0*1000)}];"
+            f"[ov_src_{int(t0*1000)}]format=rgba,fade=t=in:st={t0}:d={fade_ms/1000}:alpha=1,"
+            f"fade=t=out:st={t1 - fade_ms/1000:.3f}:d={fade_ms/1000}:alpha=1[ov_{int(t0*1000)}];"
+            f"[{stream_in}][ov_{int(t0*1000)}]overlay=x={x}:y={y}:enable='{enable}':format=auto[{stream_out}];",
+            0,
+        )
+    return (
+        f"movie='{esc}'[ov_src_{int(t0*1000)}];"
+        f"[{stream_in}][ov_src_{int(t0*1000)}]overlay=x={x}:y={y}:enable='{enable}':format=auto[{stream_out}];",
+        0,
+    )
+
+
+def _bezier_cursor_overlay(stream_in: str, cursor_png: str, t0: float, t1: float,
+                            x0: int, y0: int, x1: int, y1: int, stream_out: str) -> str:
+    """Animate cursor along a bezier path from (x0,y0) to (x1,y1) over [t0,t1].
+
+    Uses ffmpeg overlay with time-based x/y expressions. Simple quadratic ease-in-out
+    via half-cosine; bezier would need precomputed sendcmd which is fragile, so we use
+    a closed-form expression that's smooth and stable.
+    """
+    esc = _escape_filter(cursor_png)
+    dur = max(0.05, t1 - t0)
+    # Normalized progress p ∈ [0,1] then ease-in-out: 0.5 - 0.5*cos(pi*p)
+    # Expression must reference ffmpeg `t` (presentation time in seconds)
+    p_expr = f"clip((t-{t0})/{dur},0,1)"
+    ease = f"(0.5-0.5*cos(PI*{p_expr}))"
+    x_expr = f"{x0}+({x1}-{x0})*{ease}"
+    y_expr = f"{y0}+({y1}-{y0})*{ease}"
+    enable = f"between(t,{t0},{t1})"
+    return (
+        f"movie='{esc}'[cursor_{int(t0*1000)}];"
+        f"[{stream_in}][cursor_{int(t0*1000)}]overlay=x='{x_expr}':y='{y_expr}':"
+        f"enable='{enable}':format=auto[{stream_out}];"
     )
 
 
@@ -50,20 +144,18 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
     inputs = edl["inputs"]
     audio = edl["audio"]
     fade = edl.get("video_fade", {"in": 0.3, "out": 1.0})
+    cut_style = edl.get("cut_style", "hard")  # "hard" | "xfade"
+    xfade_dur = float(edl.get("xfade_duration", 0.4))
 
     # Build input list with stable indices: voice first, screens, music last
     input_names = list(inputs.keys())
-    # Force voice first (idx 0), music last (last idx)
     if "voice" in input_names:
-        input_names.remove("voice")
-        input_names = ["voice"] + input_names
+        input_names.remove("voice"); input_names = ["voice"] + input_names
     if "music" in input_names:
-        input_names.remove("music")
-        input_names = input_names + ["music"]
+        input_names.remove("music"); input_names = input_names + ["music"]
     input_paths = [inputs[n] for n in input_names]
     idx_of = {n: i for i, n in enumerate(input_names)}
 
-    # Video filter graph
     filters: list[str] = []
     track_labels: list[str] = []
 
@@ -74,20 +166,24 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
         target_h = panel_h
         target_w = play_w
         seg_labels: list[str] = []
+        seg_durs: list[float] = []
         for si, seg in enumerate(track["segments"]):
             label = f"t{ti}_s{si}"
-            seg_filter = _segment_filter(seg, idx_of[seg["input"]], label, target_w, target_h)
-            filters.append(seg_filter)
+            filters.append(_segment_filter(seg, idx_of[seg["input"]], label, target_w, target_h))
             seg_labels.append(label)
-        # concat segments → panel track
+            seg_durs.append(seg["src_out"] - seg["src_in"])
+
         track_label = f"track{ti}"
-        filters.append(
-            "".join(f"[{l}]" for l in seg_labels)
-            + f"concat=n={len(seg_labels)}:v=1:a=0[{track_label}];"
-        )
+        if cut_style == "xfade":
+            filters.extend(_xfade_concat(seg_labels, seg_durs, xfade_dur, track_label))
+        else:
+            filters.append(
+                "".join(f"[{l}]" for l in seg_labels)
+                + f"concat=n={len(seg_labels)}:v=1:a=0[{track_label}];"
+            )
         track_labels.append(track_label)
 
-    # Stack or pass-through depending on track count
+    # Stack or pass-through
     if len(track_labels) == 1:
         filters.append(f"[{track_labels[0]}]copy[stacked];")
     else:
@@ -102,30 +198,65 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
         f"fade=t=out:st={fade_out_start}:d={fade['out']}[stacked_fade];"
     )
 
-    # Caption burn
+    # Annotations + animation overlays + cursor smoothing — applied as overlay tracks
+    cur_stream = "stacked_fade"
+    overlay_idx = 0
+
+    # Annotations from EDL.annotations[] — each entry has {asset: <png>, t0, t1, x, y, fade_ms?}
+    for ann in (edl.get("annotations") or []):
+        if not ann.get("asset"):
+            continue
+        nxt = f"annot_{overlay_idx}"
+        snippet, _ = _overlay_filter(
+            cur_stream, ann["asset"], ann["t0"], ann["t1"],
+            ann.get("x", 0), ann.get("y", 0), nxt, ann.get("fade_ms", 200),
+        )
+        filters.append(snippet)
+        cur_stream = nxt
+        overlay_idx += 1
+
+    # Animation overlays from EDL.overlays[] — entries have {asset: <mov>, t0, t1, x, y}
+    for ov in (edl.get("overlays") or []):
+        if not ov.get("asset"):
+            continue
+        nxt = f"anim_{overlay_idx}"
+        snippet, _ = _overlay_filter(
+            cur_stream, ov["asset"], ov["t0"], ov["t1"],
+            ov.get("x", 0), ov.get("y", 0), nxt, ov.get("fade_ms", 0),
+        )
+        filters.append(snippet)
+        cur_stream = nxt
+        overlay_idx += 1
+
+    # Cursor smoothing: EDL.cursor_paths[] = [{cursor_png, t0, t1, x0, y0, x1, y1}, ...]
+    for cp in (edl.get("cursor_paths") or []):
+        nxt = f"cur_{overlay_idx}"
+        filters.append(_bezier_cursor_overlay(
+            cur_stream, cp["cursor_png"], cp["t0"], cp["t1"],
+            cp["x0"], cp["y0"], cp["x1"], cp["y1"], nxt,
+        ))
+        cur_stream = nxt
+        overlay_idx += 1
+
+    # Caption burn (LAST so it always sits on top)
     captions_spec = edl.get("captions") or {}
     ass_path: Path | None = None
     if captions_spec.get("from_srt"):
-        # caption build is done outside compose; we expect caption_style.py to have
-        # written work/captions.ass already (or pass `captions.ass_path` in EDL).
         if captions_spec.get("ass_path"):
             ass_path = Path(captions_spec["ass_path"])
         else:
-            # default to work/captions.ass next to the SRT
             srt = Path(captions_spec["from_srt"])
             ass_path = srt.parent / "captions.ass"
 
     if ass_path:
-        # Escape ASS path for ffmpeg filter syntax
         ass_str = str(ass_path).replace(":", "\\:").replace(",", "\\,")
-        filters.append(f"[stacked_fade]ass={ass_str}[vout];")
+        filters.append(f"[{cur_stream}]ass={ass_str}[vout];")
     else:
-        filters.append("[stacked_fade]copy[vout];")
+        filters.append(f"[{cur_stream}]copy[vout];")
 
     # Audio chain
     voice_idx = idx_of[audio["voice_input"]]
     voice_loud = audio.get("voice_loudnorm_I", -14)
-    cut_fade_ms = audio.get("cut_fade_ms", 30)
 
     audio_parts: list[str] = []
     if audio.get("music_input"):
@@ -153,11 +284,10 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
 
     filter_complex = "".join(filters) + "".join(audio_parts)
 
-    # Build the bash script
     lines: list[str] = []
     lines.append("#!/usr/bin/env bash")
     lines.append("set -euo pipefail")
-    lines.append(f'cd "$(dirname "$0")"')
+    lines.append('cd "$(dirname "$0")"')
     lines.append("")
     lines.append(f"FFMPEG={FFMPEG_DEFAULT}")
     lines.append('[[ -x "$FFMPEG" ]] || FFMPEG=$(command -v ffmpeg)')
@@ -166,12 +296,10 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
     lines.append("")
     lines.append('"$FFMPEG" -y \\')
     for p in input_paths:
-        # Music: stream_loop -1 so it plays for the full duration
         if p == inputs.get("music"):
             lines.append(f'  -stream_loop -1 -i "{p}" \\')
         else:
             lines.append(f'  -i "{p}" \\')
-    # Write filter_complex via -filter_complex_script to avoid newline/whitespace issues
     lines.append(f'  -filter_complex "{filter_complex}" \\')
     lines.append('  -map "[vout]" -map "[aout]" \\')
     lines.append("  -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p -profile:v high -level 4.2 \\")

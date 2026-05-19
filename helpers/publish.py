@@ -106,6 +106,26 @@ def bundle(rendered: Path, edl_path: Path) -> dict:
             p.write_text(f"# {plat} caption — fill in via the agent in conversation\n")
             outputs[p.name] = str(p)
 
+    # YouTube chapters — emit if EDL has section markers (tutorial/explainer formats)
+    chapters: list[tuple[float, str]] = []
+    for track in edl.get("video_tracks", []):
+        for seg in track.get("segments", []):
+            if seg.get("section_label"):
+                chapters.append((float(seg["in"]), str(seg["section_label"])))
+    # Dedupe by (time, label) and require start at 0:00 (YouTube convention)
+    chapters = sorted(set(chapters), key=lambda c: c[0])
+    if chapters and chapters[0][0] > 0:
+        chapters.insert(0, (0.0, "Intro"))
+    if chapters:
+        chap_path = edit_dir / "chapters.txt"
+        lines = []
+        for t, label in chapters:
+            h = int(t // 3600); m = int((t % 3600) // 60); s = int(t % 60)
+            ts = f"{m:02d}:{s:02d}" if h == 0 else f"{h}:{m:02d}:{s:02d}"
+            lines.append(f"{ts} {label}")
+        chap_path.write_text("\n".join(lines) + "\n")
+        outputs["chapters.txt"] = str(chap_path)
+
     # Attribution stub
     attr_path = edit_dir / "attribution.txt"
     if not attr_path.exists():

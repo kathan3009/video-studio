@@ -1,0 +1,63 @@
+{
+  "format": "reel",
+  "play_res": [1080, 1920],
+  "duration": 56.84,
+  "inputs": {
+    "voice": "source.mov",
+    "screen_ext": "explainer_external_v1.mp4",
+    "screen_int": "explainer_internal_v1.mp4",
+    "music": "assets/voltaic.mp3"
+  },
+  "video_tracks": [
+    {
+      "panel": "top",
+      "segments": [
+        {"in":  0.00, "out":  3.00, "input": "screen_ext", "src_in":  2.0,  "src_out":  5.0,  "grade": "cool_clean",    "scale_height": 960, "crop": [1080, 960]},
+        {"in":  3.00, "out":  7.50, "input": "screen_ext", "src_in":  8.0,  "src_out": 12.5,  "grade": "punchy_tech",   "scale_height": 960, "crop": [1080, 960]},
+        {"in":  7.50, "out": 14.00, "input": "screen_ext", "src_in": 18.0,  "src_out": 24.5,  "grade": "cool_clean",    "scale_height": 1018,"crop": [1080, 960]},
+        {"in": 14.00, "out": 22.50, "input": "screen_int", "src_in": 10.0,  "src_out": 18.5,  "grade": "cool_clean",    "scale_height": 960, "crop": [1080, 960]},
+        {"in": 22.50, "out": 25.50, "input": "screen_int", "src_in": 30.0,  "src_out": 33.0,  "grade": "punchy_tech",   "scale_height": 1056,"crop": [1080, 960]},
+        {"in": 25.50, "out": 33.50, "input": "screen_ext", "src_in": 40.0,  "src_out": 48.0,  "grade": "cool_clean",    "scale_height": 960, "crop": [1080, 960]},
+        {"in": 33.50, "out": 37.00, "input": "screen_ext", "src_in": 55.0,  "src_out": 58.5,  "grade": "punchy_tech",   "scale_height": 1018,"crop": [1080, 960]},
+        {"in": 37.00, "out": 42.50, "input": "screen_ext", "src_in": 65.0,  "src_out": 70.5,  "grade": "punchy_tech",   "scale_height": 960, "crop": [1080, 960]},
+        {"in": 42.50, "out": 46.50, "input": "screen_int", "src_in": 60.0,  "src_out": 64.0,  "grade": "vibrant",       "scale_height": 1056,"crop": [1080, 960]},
+        {"in": 46.50, "out": 52.00, "input": "screen_ext", "src_in": 90.0,  "src_out": 95.5,  "grade": "vibrant",       "scale_height": 1018,"crop": [1080, 960]},
+        {"in": 52.00, "out": 56.84, "input": "screen_ext", "src_in": 110.0, "src_out": 114.84,"grade": "cool_clean",    "scale_height": 960, "crop": [1080, 960]}
+      ]
+    },
+    {
+      "panel": "bottom",
+      "segments": [
+        {"in":  0.00, "out":  2.50, "input": "voice", "src_in":  0.00, "src_out":  2.50, "grade": "neutral_punch", "scale_height":  960, "crop": [1080, 960]},
+        {"in":  2.50, "out":  7.50, "input": "voice", "src_in":  2.50, "src_out":  7.50, "grade": "neutral_punch", "scale_height": 1018, "crop": [1080, 960]},
+        {"in":  7.50, "out": 15.00, "input": "voice", "src_in":  7.50, "src_out": 15.00, "grade": "neutral_punch", "scale_height":  998, "crop": [1080, 960]},
+        {"in": 15.00, "out": 22.50, "input": "voice", "src_in": 15.00, "src_out": 22.50, "grade": "neutral_punch", "scale_height":  998, "crop": [1080, 960]},
+        {"in": 22.50, "out": 25.50, "input": "voice", "src_in": 22.50, "src_out": 25.50, "grade": "punchy_tech",   "scale_height": 1104, "crop": [1080, 960]},
+        {"in": 25.50, "out": 33.50, "input": "voice", "src_in": 25.50, "src_out": 33.50, "grade": "neutral_punch", "scale_height": 1018, "crop": [1080, 960]},
+        {"in": 33.50, "out": 37.00, "input": "voice", "src_in": 33.50, "src_out": 37.00, "grade": "neutral_punch", "scale_height": 1037, "crop": [1080, 960]},
+        {"in": 37.00, "out": 42.50, "input": "voice", "src_in": 37.00, "src_out": 42.50, "grade": "punchy_tech",   "scale_height": 1085, "crop": [1080, 960]},
+        {"in": 42.50, "out": 46.50, "input": "voice", "src_in": 42.50, "src_out": 46.50, "grade": "neutral_punch", "scale_height": 1037, "crop": [1080, 960]},
+        {"in": 46.50, "out": 52.00, "input": "voice", "src_in": 46.50, "src_out": 52.00, "grade": "vibrant",       "scale_height": 1152, "crop": [1080, 960]},
+        {"in": 52.00, "out": 56.84, "input": "voice", "src_in": 52.00, "src_out": 56.84, "grade": "neutral_punch", "scale_height":  960, "crop": [1080, 960]}
+      ]
+    }
+  ],
+  "audio": {
+    "voice_input": "voice",
+    "voice_loudnorm_I": -14,
+    "music_input": "music",
+    "music_start": 8.0,
+    "music_loudnorm_I": -26,
+    "sidechain": {"threshold": 0.04, "ratio": 10, "attack": 10, "release": 400},
+    "fade_in": 0.3,
+    "fade_out": 1.0,
+    "cut_fade_ms": 30
+  },
+  "captions": {
+    "from_srt": "work/source.refined.srt",
+    "profile": "reel_pop_3word",
+    "words_json": "work/source.words.json",
+    "ass_path": "work/captions.ass"
+  },
+  "video_fade": {"in": 0.3, "out": 1.0}
+}

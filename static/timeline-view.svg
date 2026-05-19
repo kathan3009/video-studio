@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 700" width="1600" height="700">
+  <defs>
+    <linearGradient id="frameg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f242c"/>
+      <stop offset="1" stop-color="#0e1014"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="700" fill="#0a0c10"/>
+
+  <!-- Header -->
+  <g font-family="Helvetica, sans-serif" fill="#9aa3b0">
+    <text x="32" y="40" font-size="22" font-weight="600" fill="#ffffff">timeline_view — source.mov  12.0–24.0s  (12.0s)</text>
+  </g>
+
+  <!-- Filmstrip (8 frames) -->
+  <g transform="translate(0,60)">
+    <rect width="1600" height="220" fill="#0e1014"/>
+    <g>
+      <rect x="0" y="0" width="200" height="220" fill="url(#frameg)"/>
+      <rect x="200" y="0" width="200" height="220" fill="url(#frameg)"/>
+      <rect x="400" y="0" width="200" height="220" fill="url(#frameg)"/>
+      <rect x="600" y="0" width="200" height="220" fill="url(#frameg)"/>
+      <rect x="800" y="0" width="200" height="220" fill="url(#frameg)"/>
+      <rect x="1000" y="0" width="200" height="220" fill="url(#frameg)"/>
+      <rect x="1200" y="0" width="200" height="220" fill="url(#frameg)"/>
+      <rect x="1400" y="0" width="200" height="220" fill="url(#frameg)"/>
+    </g>
+    <g stroke="#222931" stroke-width="2">
+      <line x1="200" y1="0" x2="200" y2="220"/>
+      <line x1="400" y1="0" x2="400" y2="220"/>
+      <line x1="600" y1="0" x2="600" y2="220"/>
+      <line x1="800" y1="0" x2="800" y2="220"/>
+      <line x1="1000" y1="0" x2="1000" y2="220"/>
+      <line x1="1200" y1="0" x2="1200" y2="220"/>
+      <line x1="1400" y1="0" x2="1400" y2="220"/>
+    </g>
+    <g fill="#5b6776" font-family="Helvetica" font-size="14">
+      <text x="20" y="210">f1</text><text x="220" y="210">f2</text><text x="420" y="210">f3</text>
+      <text x="620" y="210">f4</text><text x="820" y="210">f5</text><text x="1020" y="210">f6</text>
+      <text x="1220" y="210">f7</text><text x="1420" y="210">f8</text>
+    </g>
+  </g>
+
+  <!-- Waveform -->
+  <g transform="translate(0,300)">
+    <rect width="1600" height="180" fill="#0e1014"/>
+    <g stroke="#cdd5df" stroke-width="1" fill="none">
+      <path d="M0,90 L20,70 L40,100 L60,55 L80,85 L100,60 L120,80 L140,40 L160,100 L180,70 L200,30 L220,75 L240,45 L260,90 L280,55 L300,85 L320,60 L340,100 L360,40 L380,75 L400,65 L420,30 L440,85 L460,50 L480,70 L500,45 L520,95 L540,55 L560,80 L580,60 L600,90 L620,50 L640,75 L660,70 L680,100 L700,45 L720,80 L740,55 L760,90 L780,40 L800,70 L820,65 L840,30 L860,85 L880,60 L900,90 L920,55 L940,80 L960,45 L980,95 L1000,60 L1020,75 L1040,40 L1060,90 L1080,55 L1100,85 L1120,70 L1140,30 L1160,80 L1180,55 L1200,95 L1220,40 L1240,85 L1260,60 L1280,75 L1300,45 L1320,95 L1340,55 L1360,80 L1380,40 L1400,70 L1420,65 L1440,30 L1460,85 L1480,50 L1500,90 L1520,55 L1540,75 L1560,40 L1580,80 L1600,60"/>
+    </g>
+  </g>
+
+  <!-- Time axis -->
+  <g transform="translate(0,490)">
+    <line x1="0" y1="10" x2="1600" y2="10" stroke="#3a424d" stroke-width="2"/>
+    <g fill="#5b6776" font-family="Helvetica" font-size="14">
+      <line x1="0" y1="10" x2="0" y2="18" stroke="#5b6776"/>     <text x="6" y="36">12.0s</text>
+      <line x1="200" y1="10" x2="200" y2="18" stroke="#5b6776"/>  <text x="206" y="36">13.5s</text>
+      <line x1="400" y1="10" x2="400" y2="18" stroke="#5b6776"/>  <text x="406" y="36">15.0s</text>
+      <line x1="600" y1="10" x2="600" y2="18" stroke="#5b6776"/>  <text x="606" y="36">16.5s</text>
+      <line x1="800" y1="10" x2="800" y2="18" stroke="#5b6776"/>  <text x="806" y="36">18.0s</text>
+      <line x1="1000" y1="10" x2="1000" y2="18" stroke="#5b6776"/> <text x="1006" y="36">19.5s</text>
+      <line x1="1200" y1="10" x2="1200" y2="18" stroke="#5b6776"/> <text x="1206" y="36">21.0s</text>
+      <line x1="1400" y1="10" x2="1400" y2="18" stroke="#5b6776"/> <text x="1406" y="36">22.5s</text>
+    </g>
+  </g>
+
+  <!-- Word labels (staggered) -->
+  <g font-family="Helvetica" font-size="18" fill="#FFD60A">
+    <text x="20" y="580">PenTest</text>
+    <text x="160" y="605">Copilot</text>
+    <text x="300" y="580">Enterprise</text>
+    <text x="500" y="605">going</text>
+    <text x="620" y="580">public</text>
+    <text x="760" y="605">for</text>
+    <text x="840" y="580">everyone</text>
+    <text x="1000" y="605">out</text>
+    <text x="1080" y="580">there</text>
+  </g>
+
+  <!-- Cut-candidate markers (silence gaps > 400ms) -->
+  <g stroke="#FFD60A" stroke-width="2" stroke-dasharray="6 4" opacity="0.7">
+    <line x1="400" y1="60" x2="400" y2="490"/>
+    <line x1="1100" y1="60" x2="1100" y2="490"/>
+  </g>
+  <g font-family="Helvetica" font-size="12" fill="#FFD60A">
+    <text x="410" y="74">cut?</text>
+    <text x="1110" y="74">cut?</text>
+  </g>
+</svg>

@@ -94,6 +94,95 @@ def validate(edl: dict, cwd: Path = Path(".")) -> tuple[bool, list[str]]:
     return len(issues) == 0, issues
 
 
+def best_take(take_specs: list[dict], words_jsons: list[Path] | None = None) -> dict:
+    """Pick the best take from N candidates.
+
+    Each ``take_spec`` is a dict with keys:
+        id (str), audio (Path-like), text (str), duration (float)
+
+    Optional ``words_jsons`` (parallel to take_specs) gives word-prob arrays for confidence
+    scoring. If omitted, picks by audio RMS energy alone.
+
+    Scoring:
+        score = 0.4 * rms_z + 0.4 * avg_conf_z + 0.2 * text_completeness
+
+    Returns the winning take spec plus a ``score`` field.
+    """
+    import json
+    import statistics
+    import subprocess
+    import shutil
+
+    ffmpeg = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
+    if not Path(ffmpeg).exists():
+        ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
+
+    rms_values: list[float] = []
+    for spec in take_specs:
+        res = subprocess.run(
+            [ffmpeg, "-v", "info", "-i", str(spec["audio"]), "-af", "astats=metadata=1:reset=1",
+             "-f", "null", "-"],
+            capture_output=True, text=True,
+        )
+        # parse RMS_level overall from astats
+        rms = -60.0
+        for line in res.stderr.splitlines():
+            if "RMS level dB:" in line:
+                try:
+                    rms = float(line.split(":")[-1].strip())
+                except ValueError:
+                    pass
+        rms_values.append(rms)
+
+    conf_values: list[float] = []
+    if words_jsons:
+        for wj in words_jsons:
+            if wj and Path(wj).exists():
+                try:
+                    data = json.loads(Path(wj).read_text())
+                    probs = [w.get("prob", 0.0) for w in data]
+                    conf_values.append(sum(probs) / len(probs) if probs else 0.0)
+                except Exception:
+                    conf_values.append(0.0)
+            else:
+                conf_values.append(0.0)
+    else:
+        conf_values = [0.0] * len(take_specs)
+
+    def _zscore(xs: list[float]) -> list[float]:
+        if not xs or all(x == xs[0] for x in xs):
+            return [0.0] * len(xs)
+        m = sum(xs) / len(xs)
+        sd = statistics.pstdev(xs) or 1.0
+        return [(x - m) / sd for x in xs]
+
+    rms_z = _zscore(rms_values)
+    conf_z = _zscore(conf_values)
+    text_completeness = [min(1.0, len((s.get("text") or "").split()) / 30) for s in take_specs]
+    completeness_z = _zscore(text_completeness)
+
+    scored: list[dict] = []
+    for spec, rz, cz, tz in zip(take_specs, rms_z, conf_z, completeness_z):
+        score = 0.4 * rz + 0.4 * cz + 0.2 * tz
+        scored.append({**spec, "score": round(score, 3), "rms_db": round(rms_values[take_specs.index(spec)], 2)})
+    scored.sort(key=lambda s: s["score"], reverse=True)
+    return scored[0]
+
+
+def snap_to_beats(cut_times: list[float], beats: list[float], tolerance: float = 0.15) -> list[float]:
+    """Snap each cut time to the nearest beat within tolerance; otherwise keep original.
+
+    VO sync wins over beat sync — caller decides which cuts to snap.
+    """
+    if not beats:
+        return cut_times
+    out: list[float] = []
+    for t in cut_times:
+        nearest = min(beats, key=lambda b: abs(b - t))
+        out.append(nearest if abs(nearest - t) <= tolerance else t)
+    return out
+
+
 def example_edl() -> dict:
     return {
         "format": "reel",
@@ -145,6 +234,15 @@ def main() -> int:
     v = sub.add_parser("validate")
     v.add_argument("edl", type=Path)
     sub.add_parser("example")
+
+    bt = sub.add_parser("best-take")
+    bt.add_argument("takes_json", type=Path, help="JSON list of {id, audio, text, duration, words_json?}")
+
+    sb = sub.add_parser("snap-beats")
+    sb.add_argument("cuts", help="comma-separated times in seconds")
+    sb.add_argument("beats_file", type=Path, help="output of scripts/detect_bpm.py")
+    sb.add_argument("--tolerance", type=float, default=0.15)
+
     args = ap.parse_args()
 
     if args.cmd == "validate":
@@ -158,6 +256,26 @@ def main() -> int:
         return 1
     if args.cmd == "example":
         print(json.dumps(example_edl(), indent=2))
+        return 0
+    if args.cmd == "best-take":
+        specs = json.loads(args.takes_json.read_text())
+        words = [Path(s["words_json"]) if s.get("words_json") else None for s in specs]
+        result = best_take(specs, words)
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.cmd == "snap-beats":
+        cuts = [float(x) for x in args.cuts.split(",")]
+        beats: list[float] = []
+        for line in args.beats_file.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or line.startswith("BPM"):
+                continue
+            try:
+                beats.append(float(line))
+            except ValueError:
+                continue
+        out = snap_to_beats(cuts, beats, args.tolerance)
+        print(",".join(f"{x:.3f}" for x in out))
         return 0
     return 0
 

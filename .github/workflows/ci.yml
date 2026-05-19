@@ -1,0 +1,86 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    name: lint (python + js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install Python deps
+        run: uv sync --extra dev
+
+      - name: Ruff
+        run: uv run ruff check helpers/ scripts/
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: npm install
+        run: npm install
+
+  smoke:
+    name: smoke (import + EDL validate + filter graph emit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install Python deps
+        run: uv sync
+
+      - name: Import smoke
+        run: |
+          uv run python -c "from helpers import compose, edl_planner, grade, caption_style, self_eval, publish, music; print('imports ok')"
+
+      - name: EDL validator example
+        run: |
+          uv run python helpers/edl_planner.py example > /tmp/edl.json
+          # validate skips file-existence check by running from /tmp
+          uv run python -c "
+          import json
+          from pathlib import Path
+          from helpers.edl_planner import validate
+          edl = json.loads(Path('/tmp/edl.json').read_text())
+          # bypass file-existence by stripping inputs
+          edl['inputs'] = {}
+          ok, issues = validate(edl, cwd=Path('/tmp'))
+          # missing-file issues are expected here; we're checking the schema
+          schema_issues = [i for i in issues if 'file not found' not in i and 'not in inputs' not in i]
+          assert not schema_issues, schema_issues
+          print('EDL schema ok')
+          "
+
+      - name: Caption style profile load
+        run: |
+          uv run python -c "
+          from helpers.caption_style import PROFILES
+          assert 'reel_pop_3word' in PROFILES
+          assert 'explainer_karaoke' in PROFILES
+          print(f'{len(PROFILES)} profiles loaded')
+          "

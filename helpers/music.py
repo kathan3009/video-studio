@@ -47,6 +47,73 @@ def _load_index() -> list[dict]:
     return yaml.safe_load(INDEX.read_text()) or []
 
 
+def bootstrap(source_dir: Path, default_mood: list[str] | None = None) -> Path:
+    """Scan a directory of audio files and populate ~/.video-studio/music/index.yaml.
+
+    Probes each track with ffprobe for duration, attempts BPM detection with librosa
+    if installed, and writes an index entry. Files are symlinked into ~/.video-studio/
+    music/tracks/ so the user's source dir isn't moved.
+    """
+    if yaml is None:
+        raise RuntimeError("pyyaml required: uv pip install pyyaml")
+    import shutil
+    import subprocess
+
+    ffprobe = "/opt/homebrew/opt/ffmpeg-full/bin/ffprobe"
+    if not Path(ffprobe).exists():
+        ffprobe = shutil.which("ffprobe") or "ffprobe"
+
+    tracks_dir = LIB_DIR / "tracks"
+    tracks_dir.mkdir(parents=True, exist_ok=True)
+    default_mood = default_mood or ["uncategorized"]
+
+    entries: list[dict] = list(_load_index())
+    existing_files = {e.get("file") for e in entries}
+
+    for ext in ("*.mp3", "*.wav", "*.m4a", "*.flac", "*.ogg"):
+        for src in source_dir.glob(ext):
+            link = tracks_dir / src.name
+            if not link.exists():
+                try:
+                    link.symlink_to(src.resolve())
+                except OSError:
+                    shutil.copy2(src, link)
+            if src.name in existing_files:
+                continue
+            # Duration
+            try:
+                dur = float(subprocess.run(
+                    [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                     "-of", "default=nw=1:nk=1", str(src)],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip())
+            except Exception:
+                dur = 0.0
+            # BPM (best-effort)
+            bpm = None
+            try:
+                import librosa  # type: ignore
+                y, sr = librosa.load(str(src), sr=22050, mono=True, duration=60.0)
+                tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
+                bpm = int(float(tempo) if hasattr(tempo, '__float__') else float(tempo[0]))
+            except Exception:
+                pass
+            entry = {
+                "file": src.name,
+                "mood": list(default_mood),
+                "duration": round(dur, 2),
+                "bpm": bpm,
+                "intro_silence_end": 0.0,
+                "license": "unknown",
+                "attribution": f"{src.stem} — paste attribution here if CC-BY",
+            }
+            entries.append(entry)
+
+    INDEX.write_text(yaml.safe_dump(entries, sort_keys=False))
+    print(f"[music] bootstrapped {INDEX} ({len(entries)} tracks)")
+    return INDEX
+
+
 def select(mood: str | None, duration: float, bpm: int | None = None) -> dict | None:
     tracks = _load_index()
     eligible = [
@@ -70,7 +137,14 @@ def main() -> int:
     s.add_argument("--mood", default=None)
     s.add_argument("--duration", type=float, required=True)
     s.add_argument("--bpm", type=int, default=None)
+    b = sub.add_parser("bootstrap")
+    b.add_argument("source_dir", type=Path)
+    b.add_argument("--mood", default="uncategorized", help="comma-separated mood tags applied to all tracks")
     args = ap.parse_args()
+    if args.cmd == "bootstrap":
+        moods = [m.strip() for m in args.mood.split(",")]
+        bootstrap(args.source_dir, moods)
+        return 0
     if args.cmd == "list":
         tracks = _load_index()
         if args.mood:

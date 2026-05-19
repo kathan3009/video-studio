@@ -1,0 +1,23 @@
+{
+  "format": "podcast_clip",
+  "play_res": [1080, 1080],
+  "duration": 30.0,
+  "inputs": { "voice": "source.mov" },
+  "video_tracks": [
+    {
+      "panel": "main",
+      "segments": [
+        {"in": 0.0,  "out": 8.0,  "input": "voice", "src_in": 0.0,  "src_out": 8.0,  "grade": "neutral_punch", "scale_height": 1080, "crop": [1080, 1080]},
+        {"in": 8.0,  "out": 18.0, "input": "voice", "src_in": 8.0,  "src_out": 18.0, "grade": "warm_cinematic","scale_height": 1080, "crop": [1080, 1080]},
+        {"in": 18.0, "out": 30.0, "input": "voice", "src_in": 18.0, "src_out": 30.0, "grade": "neutral_punch", "scale_height": 1080, "crop": [1080, 1080]}
+      ]
+    }
+  ],
+  "audio": { "voice_input": "voice", "voice_loudnorm_I": -14 },
+  "captions": {
+    "from_srt": "work/source.refined.srt",
+    "profile": "podcast_2word_pop",
+    "ass_path": "work/captions.ass"
+  },
+  "video_fade": { "in": 0.3, "out": 0.5 }
+}

@@ -59,6 +59,28 @@ PRESETS: dict[str, str] = {
         "eq=contrast=1.30:saturation=1.05:gamma=0.93,"
         "colorbalance=rs=-0.12:bs=0.14:rh=0.18:bh=-0.14,"
         "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.7",
+
+    # golden_hour_adventure: cinematic, earthy, fresh, slightly dreamy. For nature B-roll
+    # where you want it to feel like majestic peaceful wilderness — NOT the moody/crushed
+    # Hollywood look. The "film-like fade" comes from the lifted black point (0→0.05)
+    # and the highlight roll-off (1→0.97) so sky doesn't blow out. Cool shadows + warm
+    # midtones + warm-glow highlights. Saturation kept modest (1.10) per the brief.
+    #
+    # Reference vibe: golden-hour landscape shots from travel-photographer Instagrams,
+    # National Parks coffee-table books, REI commercial color.
+    "golden_hour_adventure":
+        # Luma S-curve: lift blacks (0→0.05), soft mids, roll off highlights (1→0.97)
+        "curves=master='0/0.05 0.18/0.16 0.5/0.50 0.82/0.86 1/0.97'"
+            ":red='0/0.04 0.5/0.54 1/1.00'"
+            ":green='0/0.02 0.5/0.53 1/0.99'"
+            ":blue='0/0.10 0.3/0.30 1/0.96',"
+        # Modest contrast + saturation + slight warm/cool channel gammas
+        "eq=contrast=1.10:saturation=1.10:gamma_r=1.03:gamma_g=1.02:gamma_b=0.98,"
+        # Reinforce split: cool shadows (-rs, +bs), warm highlights (+rh, -bh).
+        # gentle amounts — the brief said avoid over-saturation, but the SPLIT we still want.
+        "colorbalance=rs=-0.04:gs=-0.02:bs=0.08:rh=0.08:gh=0.04:bh=-0.06,"
+        # Subtle texture without going harsh — small amount for "fresh" feel
+        "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.3",
 }
 
 

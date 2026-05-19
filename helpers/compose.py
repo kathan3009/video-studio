@@ -38,22 +38,38 @@ def _segment_filter(seg: dict, input_idx: int, label: str, target_w: int, target
     grade_chain = GRADE_PRESETS.get(seg.get("grade", "neutral_punch"), "")
     grade_part = f",{grade_chain}" if grade_chain else ""
 
-    # Zoom ramp: zoom_from → zoom_to over the segment duration, centered on (cx, cy).
-    # Uses zoompan filter. If only static `zoom` (or `scale_height`) is given, skip ramp.
+    # Zoom ramp: zoom_from → zoom_to over the segment duration, anchored on a point in
+    # the scaled-source frame. Uses zoompan. If only static `zoom` (or `scale_height`) is
+    # given, skip ramp.
+    #
+    # Anchor coordinates (anchor_x, anchor_y) are normalized [0, 1] over the scaled-source
+    # frame (0.5, 0.5 = center). This is portable across aspect ratios — you don't have to
+    # know the scaled-source dimensions. Pixel coordinates (center_x, center_y) are
+    # accepted for back-compat but normalized anchors are recommended.
     ramp = seg.get("zoom_ramp")
     if ramp and ramp.get("zoom_to", 1.0) != ramp.get("zoom_from", 1.0):
         seg_dur = seg["src_out"] - seg["src_in"]
         z0 = ramp.get("zoom_from", 1.0)
         z1 = ramp.get("zoom_to", 1.2)
-        cx = ramp.get("center_x", crop_w / 2)
-        cy = ramp.get("center_y", crop_h / 2)
+        ax = ramp.get("anchor_x")
+        ay = ramp.get("anchor_y")
+        if ax is None and "center_x" in ramp:
+            # Back-compat path: treat as fraction of crop_w
+            ax = float(ramp["center_x"]) / crop_w
+        if ay is None and "center_y" in ramp:
+            ay = float(ramp["center_y"]) / crop_h
+        ax = 0.5 if ax is None else float(ax)
+        ay = 0.5 if ay is None else float(ay)
         fps = ramp.get("fps", 30)
-        total_frames = int(seg_dur * fps)
+        total_frames = max(1, int(seg_dur * fps))
         # zoompan needs unique-per-frame z expression; ramp linearly
         zoom_expr = f"if(lte(on,{total_frames}),{z0}+({z1}-{z0})*on/{total_frames},{z1})"
-        x_expr = f"({cx}*z-iw/2)"  # keep centered on (cx,cy)
-        y_expr = f"({cy}*z-ih/2)"
-        # Build with zoompan after scaling base, then crop to target
+        # Anchor-based x/y: keep the (ax,ay) point of the scaled source fixed in the
+        # output as the zoom progresses. At zoom z, we sample (iw/z) × (ih/z) starting at
+        # (ax*iw - (iw/z)*ax, ay*ih - (ih/z)*ay) = (ax*iw*(1-1/z), ay*ih*(1-1/z)).
+        x_expr = f"iw*{ax}*(1-1/zoom)"
+        y_expr = f"ih*{ay}*(1-1/zoom)"
+        # Build with zoompan after scaling base; output sized crop_w × crop_h
         return (
             f"[{input_idx}:v]trim={seg['src_in']}:{seg['src_out']},setpts=PTS-STARTPTS,"
             f"scale=-2:{H}:flags=lanczos,setsar=1,"
@@ -90,22 +106,27 @@ def _xfade_concat(seg_labels: list[str], seg_durs: list[float], xfade_dur: float
 
 def _overlay_filter(stream_in: str, overlay_path: str, t0: float, t1: float,
                     x: int | str, y: int | str, stream_out: str, fade_ms: int = 0) -> tuple[str, int]:
-    """Generate a movie overlay snippet. Returns (snippet, n_inputs_used) — always 0 since we use 'movie='."""
-    # Use the `movie` source filter so the overlay file is read inline without needing -i
+    """Generate a movie overlay snippet. Returns (snippet, n_inputs_used) — always 0 since we use 'movie='.
+
+    The overlay's internal time is shifted so its frame 0 aligns with t0 on the main
+    timeline. Without this shift, the overlay's `movie=` source plays from t=0 of the
+    filter chain — by the time `enable=between(t0,t1)` kicks in, a short overlay clip
+    may have already finished playing.
+    """
     esc = _escape_filter(overlay_path)
     enable = f"between(t,{t0},{t1})"
+    tag = int(t0 * 1000)
     if fade_ms:
-        # ffmpeg overlay can't fade alpha directly — apply fade=alpha to the overlay first
         return (
-            f"movie='{esc}'[ov_src_{int(t0*1000)}];"
-            f"[ov_src_{int(t0*1000)}]format=rgba,fade=t=in:st={t0}:d={fade_ms/1000}:alpha=1,"
-            f"fade=t=out:st={t1 - fade_ms/1000:.3f}:d={fade_ms/1000}:alpha=1[ov_{int(t0*1000)}];"
-            f"[{stream_in}][ov_{int(t0*1000)}]overlay=x={x}:y={y}:enable='{enable}':format=auto[{stream_out}];",
+            f"movie='{esc}',setpts=PTS-STARTPTS+{t0}/TB[ov_src_{tag}];"
+            f"[ov_src_{tag}]format=rgba,fade=t=in:st={t0}:d={fade_ms/1000}:alpha=1,"
+            f"fade=t=out:st={t1 - fade_ms/1000:.3f}:d={fade_ms/1000}:alpha=1[ov_{tag}];"
+            f"[{stream_in}][ov_{tag}]overlay=x={x}:y={y}:enable='{enable}':format=auto[{stream_out}];",
             0,
         )
     return (
-        f"movie='{esc}'[ov_src_{int(t0*1000)}];"
-        f"[{stream_in}][ov_src_{int(t0*1000)}]overlay=x={x}:y={y}:enable='{enable}':format=auto[{stream_out}];",
+        f"movie='{esc}',setpts=PTS-STARTPTS+{t0}/TB[ov_src_{tag}];"
+        f"[{stream_in}][ov_src_{tag}]overlay=x={x}:y={y}:enable='{enable}':format=auto[{stream_out}];",
         0,
     )
 

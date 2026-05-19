@@ -60,6 +60,29 @@ PRESETS: dict[str, str] = {
         "colorbalance=rs=-0.12:bs=0.14:rh=0.18:bh=-0.14,"
         "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.7",
 
+    # natural_daylight: premium travel-reel look for peaceful nature footage. Deep muted
+    # forest greens leaning olive, warm reddish-brown trunks, soft cool shadows, gentle
+    # golden daylight highlights, controlled bright sky. Designed against an EXCLUDE list:
+    # no orange-teal split-tone, no crushed blacks, no neon greens, no fake-HDR sharpening,
+    # no vignette. Realistic + clean + subtly enhanced. Reference vibe: a premium travel
+    # reel shot during soft daylight in a national park.
+    #
+    # Differs from golden_hour_adventure by: removing colorbalance entirely (no obvious
+    # split-tone), removing unsharp (no HDR-ish edge enhancement), pulling green roll-off
+    # harder + mixing some red into green via colorchannelmixer (= deep olive greens),
+    # and rolling the blue curve in highlights so the sky reads "bright but controlled"
+    # rather than clean white.
+    "natural_daylight":
+        # Luma: gentle S, lifted blacks (preserves shadow detail), soft highlight roll-off
+        "curves=master='0/0.04 0.22/0.20 0.5/0.50 0.82/0.84 1/0.96'"
+            ":red='0/0.03 0.5/0.54 1/1.00'"        # warm reddish-brown trunks + warm daylight in highlights
+            ":green='0/0.02 0.5/0.49 1/0.94'"      # roll off to mute neon greens; slight shadow lift for detail
+            ":blue='0/0.04 0.5/0.49 1/0.93',"      # soft cool shadow lift; controlled (not blown) sky
+        # Modest contrast + saturation; warm-leaning gamma without going orange
+        "eq=contrast=1.04:saturation=1.05:gamma_r=1.02:gamma_g=0.98:gamma_b=0.99,"
+        # Shift greens toward olive by mixing a touch of red into the green channel
+        "colorchannelmixer=gr=0.04:gg=0.95",
+
     # golden_hour_adventure: cinematic, earthy, fresh, slightly dreamy. For nature B-roll
     # where you want it to feel like majestic peaceful wilderness — NOT the moody/crushed
     # Hollywood look. The "film-like fade" comes from the lifted black point (0→0.05)

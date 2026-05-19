@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Template build script for a vertical reel. Copy to your project root, fill in the
+# `SEGMENTS_*` arrays and the input list, then run `./build.sh`.
+#
+# Layout: top panel = screen-recording cuts; bottom panel = talking-head with zoom punches.
+# Audio: voice loudnormed to -14 LUFS, music to -26 LUFS with sidechain ducking.
+#
+# This file is a template — generate a concrete build.sh per project and don't edit this.
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+FFMPEG=/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg
+FFPROBE=/opt/homebrew/opt/ffmpeg-full/bin/ffprobe
+
+# ───── Inputs ─────────────────────────────────────────────────────────────────
+SOURCE="source.mov"                      # talking-head recording (with voice)
+LANDING="work/landing.webm"              # screen recording: landing/marketing
+DASHBOARD="work/dashboard.webm"          # screen recording: app/dashboard
+MUSIC="assets/music.mp3"                 # royalty-free track
+CAPTIONS="work/source.ass"               # styled ASS (from srt_to_ass.py on refined SRT)
+
+# ───── Derived ────────────────────────────────────────────────────────────────
+DUR=$($FFPROBE -v error -show_entries format=duration -of default=nw=1:nk=1 "$SOURCE")
+FADE_OUT=$(python3 -c "print(f'{${DUR}-1.0:.3f}')")
+MUSIC_START=8                            # seconds into music track (skip soft intro)
+DASH_START=15                            # seconds of login flow to skip in DASHBOARD recording
+
+echo "duration=${DUR}s  music_start=${MUSIC_START}s  dash_start=${DASH_START}s"
+
+# ───── Top-panel cut plan (screen recordings, VO-aligned) ─────────────────────
+# Format: <start>:<end>:<source>:<trim_start>:<trim_end>
+# Source: 1 = LANDING, 2 = DASHBOARD (trim already accounts for DASH_START offset)
+TOP_CUTS=(
+  "0:7:1:0:7"
+  "7:14:2:15:23"
+  "14:22:1:7:14"
+  "22:26:2:23:27"
+  "26:37:1:14:25"
+  "37:57:2:27:47"
+)
+
+# ───── Bottom-panel zoom plan (talking head) ──────────────────────────────────
+# Format: <start>:<end>:<zoom_factor>   (zoom factor in [1.00, 1.20])
+USER_CUTS=(
+  "0:2.5:1.00"
+  "2.5:7.2:1.06"
+  "7.2:15:1.10"
+  "15:22:1.04"
+  "22:23.6:1.15"
+  "23.6:25.2:1.20"
+  "25.2:33:1.08"
+  "33:37:1.13"
+  "37:42:1.10"
+  "42:46:1.20"
+  "46:57:1.00"
+)
+
+# ───── Build the filter graph ─────────────────────────────────────────────────
+TOP_FILTERS=""; TOP_LABELS=""
+i=0
+for cut in "${TOP_CUTS[@]}"; do
+  IFS=':' read -r _ts _te src ts te <<<"$cut"
+  i=$((i+1))
+  label="t${i}"
+  TOP_FILTERS+="[${src}:v]trim=${ts}:${te},setpts=PTS-STARTPTS,scale=-2:960:flags=lanczos,crop=1080:960,setsar=1,format=yuv420p[${label}];"
+  TOP_LABELS+="[${label}]"
+done
+TOP_FILTERS+="${TOP_LABELS}concat=n=${i}:v=1:a=0[top];"
+
+USER_FILTERS=""; USER_LABELS=""
+i=0
+for cut in "${USER_CUTS[@]}"; do
+  IFS=':' read -r start end zoom <<<"$cut"
+  i=$((i+1))
+  label="u${i}"
+  H=$(python3 -c "print(int(round(960*${zoom})))")
+  USER_FILTERS+="[0:v]trim=${start}:${end},setpts=PTS-STARTPTS,scale=-2:${H}:flags=lanczos,crop=1080:960,setsar=1,format=yuv420p[${label}];"
+  USER_LABELS+="[${label}]"
+done
+USER_FILTERS+="${USER_LABELS}concat=n=${i}:v=1:a=0[user_concat];"
+USER_FILTERS+="[user_concat]eq=contrast=1.06:saturation=1.10[user];"
+
+VIDEO_FILTERS="${TOP_FILTERS}${USER_FILTERS}[top][user]vstack=inputs=2[stacked];[stacked]fade=t=in:st=0:d=0.3,fade=t=out:st=${FADE_OUT}:d=1.0[stacked_fade];[stacked_fade]ass=${CAPTIONS}[vout];"
+
+AUDIO_FILTERS="[0:a]highpass=f=80,loudnorm=I=-14:LRA=11:TP=-1.5[voice];[voice]asplit=2[voice_sc][voice_mix];[3:a]atrim=start=${MUSIC_START}:duration=${DUR},asetpts=PTS-STARTPTS,loudnorm=I=-26:LRA=11:TP=-3[music_norm];[music_norm][voice_sc]sidechaincompress=threshold=0.04:ratio=10:attack=10:release=400:level_sc=1[music_ducked];[voice_mix][music_ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[amix];[amix]afade=t=in:st=0:d=0.3,afade=t=out:st=${FADE_OUT}:d=1.0[aout]"
+
+FILTER="${VIDEO_FILTERS}${AUDIO_FILTERS}"
+
+$FFMPEG -y \
+  -i "$SOURCE" \
+  -i "$LANDING" \
+  -i "$DASHBOARD" \
+  -stream_loop -1 -i "$MUSIC" \
+  -filter_complex "$FILTER" \
+  -map "[vout]" -map "[aout]" \
+  -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p -profile:v high -level 4.2 \
+  -r 30 -g 60 \
+  -c:a aac -b:a 192k -ar 44100 -ac 2 \
+  -movflags +faststart \
+  -shortest \
+  reel.mp4
+
+echo "wrote reel.mp4"

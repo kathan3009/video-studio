@@ -1,0 +1,29 @@
+{
+  "_comment": "Config for scripts/record_pages.js. Replace ALL placeholder values before running. The auth block is optional — omit it entirely if every capture is unauthenticated.",
+  "outDir": "work",
+  "viewport": [1280, 800],
+  "auth": {
+    "url": "https://app.example.com/login",
+    "email": "you@example.com",
+    "password": "REPLACE_WITH_REAL_PASSWORD",
+    "steps": 2
+  },
+  "captures": [
+    {
+      "label": "landing",
+      "url": "https://www.example.com/",
+      "auth": false,
+      "duration": 30,
+      "scroll": "down",
+      "wait": 2.5
+    },
+    {
+      "label": "dashboard",
+      "url": "https://app.example.com/dashboard",
+      "auth": true,
+      "duration": 32,
+      "scroll": "down",
+      "wait": 3.5
+    }
+  ]
+}

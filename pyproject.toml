@@ -1,0 +1,59 @@
+[project]
+name = "video-studio"
+version = "0.1.0"
+description = "Open-source video pipeline for Claude Code — script, voice, record, edit, render, publish. Free and local by default."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Kathan Desai", email = "kthndesai@gmail.com" }]
+
+dependencies = [
+    # Transcription (free, local)
+    "faster-whisper>=1.0.3",
+    "whisperx @ git+https://github.com/m-bain/whisperx.git",
+
+    # Audio cleanup (free, local)
+    "demucs>=4.0.1",
+    "librosa>=0.10.2",
+    "soundfile>=0.12.1",
+    "numpy>=1.26",
+    "scipy>=1.13",
+
+    # Image / overlay rendering (free, local)
+    "pillow>=10.3",
+
+    # Animation (free, local; optional at runtime)
+    "manim>=0.18.1",
+
+    # Subtitle / caption tooling (free, local)
+    "pysrt>=1.1.2",
+
+    # TTS — paid default (OpenAI)
+    "openai>=1.30",
+
+    # TTS — free local fallbacks
+    "piper-tts>=1.2.0 ; platform_system != 'Windows'",
+    "kokoro-onnx>=0.2.0",
+
+    # Utilities
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "rich>=13.7",
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+# Heavier deps that aren't needed for the core pipeline — install on demand
+coqui-tts = ["TTS>=0.22.0"]     # XTTS voice cloning
+dev = ["pytest>=8", "ruff>=0.5", "black>=24.4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["helpers"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

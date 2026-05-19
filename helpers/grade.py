@@ -27,6 +27,38 @@ PRESETS: dict[str, str] = {
     "teal_orange":     "eq=saturation=1.15:gamma_r=1.06:gamma_b=0.94:gamma_g=1.02",
     "bright_lifestyle":"eq=brightness=0.04:contrast=1.05:saturation=1.18",
     "punchy_tech":     "eq=contrast=1.10:saturation=1.15:gamma=1.02",
+
+    # ── Dramatic Instagram-photographer presets (heavier grade chains) ─────────
+    # moody_outdoor: Alex Strohl / Chris Burkard PNW look — crushed blacks, teal shadows,
+    # amber highlights, strong contrast, subtle clarity. Best for nature, hikes, forests.
+    "moody_outdoor":
+        "curves=master='0/0 0.10/0.04 0.45/0.42 0.78/0.88 1/0.97',"
+        "eq=contrast=1.20:saturation=1.10:gamma=0.95,"
+        "colorbalance=rs=-0.08:gs=-0.02:bs=0.10:rh=0.14:gh=0.04:bh=-0.10,"
+        "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.5",
+
+    # lush_nature: vibrant greens, rich warm sun, deep saturated shadows. Best for jungles,
+    # gardens, autumn foliage, golden-hour landscapes.
+    "lush_nature":
+        "eq=contrast=1.18:saturation=1.28:gamma=0.97:gamma_g=1.08,"
+        "curves=master='0/0 0.12/0.06 0.5/0.52 0.85/0.92 1/1',"
+        "colorbalance=rs=-0.04:gs=0.06:bs=0.02:rh=0.06:gh=0.04:bh=-0.06,"
+        "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.4",
+
+    # faded_film: VSCO-style washed, slightly desaturated, lifted-blacks film look. Best
+    # for street, portraits, lifestyle, anything that should feel "shot on film".
+    "faded_film":
+        "curves=master='0/0.08 0.2/0.20 0.5/0.50 0.85/0.85 1/0.95',"
+        "eq=contrast=1.05:saturation=0.85:gamma_r=1.04:gamma_b=0.97,"
+        "colorbalance=rs=0.04:bs=-0.04:rh=0.06:bh=-0.06",
+
+    # cinematic_drama: anamorphic-feel high contrast, crushed blacks + clipped whites,
+    # heavy teal/orange split. Strongest grade. Use when you want "movie poster" energy.
+    "cinematic_drama":
+        "curves=master='0/0 0.08/0 0.5/0.5 0.92/1 1/1',"
+        "eq=contrast=1.30:saturation=1.05:gamma=0.93,"
+        "colorbalance=rs=-0.12:bs=0.14:rh=0.18:bh=-0.14,"
+        "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.7",
 }
 
 

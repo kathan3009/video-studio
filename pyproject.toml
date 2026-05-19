@@ -8,12 +8,10 @@ license = { text = "MIT" }
 authors = [{ name = "Kathan Desai", email = "kthndesai@gmail.com" }]
 
 dependencies = [
-    # Transcription (free, local)
+    # Transcription (free, local) — core
     "faster-whisper>=1.0.3",
-    "whisperx @ git+https://github.com/m-bain/whisperx.git",
 
-    # Audio cleanup (free, local)
-    "demucs>=4.0.1",
+    # Audio analysis (free, local)
     "librosa>=0.10.2",
     "soundfile>=0.12.1",
     "numpy>=1.26",
@@ -22,18 +20,11 @@ dependencies = [
     # Image / overlay rendering (free, local)
     "pillow>=10.3",
 
-    # Animation (free, local; optional at runtime)
-    "manim>=0.18.1",
-
     # Subtitle / caption tooling (free, local)
     "pysrt>=1.1.2",
 
-    # TTS — paid default (OpenAI)
+    # TTS — paid default (OpenAI). Free local fallbacks live in optional-deps.
     "openai>=1.30",
-
-    # TTS — free local fallbacks
-    "piper-tts>=1.2.0 ; platform_system != 'Windows'",
-    "kokoro-onnx>=0.2.0",
 
     # Utilities
     "pyyaml>=6.0",
@@ -43,9 +34,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Heavier deps that aren't needed for the core pipeline — install on demand
-coqui-tts = ["TTS>=0.22.0"]     # XTTS voice cloning
-dev = ["pytest>=8", "ruff>=0.5", "black>=24.4"]
+# Optional heavier deps — install on demand, only when the feature is used.
+# These are kept separate because some have mutually incompatible deps.
+diarize  = ["whisperx @ git+https://github.com/m-bain/whisperx.git"]   # podcast format
+denoise  = ["demucs>=4.0.1"]                                            # heavy ML denoise / vocal isolation
+animate  = ["manim>=0.18.1"]                                            # animation overlays
+tts-local = ["piper-tts>=1.2.0 ; platform_system != 'Windows'", "kokoro-onnx>=0.2.0"]
+tts-clone = ["TTS>=0.22.0"]                                             # Coqui XTTS voice cloning
+dev      = ["pytest>=8", "ruff>=0.5", "black>=24.4"]
 
 [build-system]
 requires = ["hatchling"]

@@ -178,10 +178,9 @@ def evaluate(edl_path: Path, rendered: Path) -> dict:
         checks["mid_frame"] = {"path": str(f_mid), "exists": f_mid.exists()}
 
         # Caption overflow check — verify no burned-in text within L/R safe margins
-        # The check looks at the bottom half of the frame (where captions typically live for
-        # most format profiles); for split-seam reels, this catches the seam zone too.
-        if vstream:
-            cap = (edl.get("captions") or {})
+        # Only run when the EDL actually specifies captions (skip for non-captioned renders).
+        cap = (edl.get("captions") or {})
+        if vstream and cap.get("from_srt"):
             profile = cap.get("profile", "")
             # margin sizes mirror caption_style.py PROFILES
             margins = {"reel_pop_3word": 120, "podcast_2word_pop": 120, "tutorial_line": 120,

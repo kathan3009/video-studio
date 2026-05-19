@@ -74,13 +74,13 @@ PRESETS: dict[str, str] = {
     # rather than clean white.
     "natural_daylight":
         # Luma: gentle S, lifted blacks (preserves shadow detail), soft highlight roll-off
-        "curves=master='0/0.04 0.22/0.20 0.5/0.50 0.82/0.84 1/0.96'"
-            ":red='0/0.03 0.5/0.54 1/1.00'"        # warm reddish-brown trunks + warm daylight in highlights
-            ":green='0/0.02 0.5/0.49 1/0.94'"      # roll off to mute neon greens; slight shadow lift for detail
-            ":blue='0/0.04 0.5/0.49 1/0.93',"      # soft cool shadow lift; controlled (not blown) sky
-        # Modest contrast + saturation; warm-leaning gamma without going orange
-        "eq=contrast=1.04:saturation=1.05:gamma_r=1.02:gamma_g=0.98:gamma_b=0.99,"
-        # Shift greens toward olive by mixing a touch of red into the green channel
+        "curves=master='0/0.04 0.22/0.20 0.5/0.50 0.82/0.85 1/0.96'"
+            ":red='0/0.02 0.5/0.51 1/0.99'"        # subtle warmth — enough for sun + bark, not so much neutrals turn pink
+            ":green='0/0.02 0.5/0.50 1/0.94'"      # roll off mutes neon greens; slight shadow lift for detail
+            ":blue='0/0.03 0.5/0.49 1/0.94',"      # subtle cool shadow lift; controlled sky highlight roll-off
+        # Modest contrast + saturation; very gentle warm bias via gamma
+        "eq=contrast=1.05:saturation=1.04:gamma_r=1.01:gamma_g=0.98:gamma_b=0.99,"
+        # Push greens toward olive without dulling: 4% red into green, slight green pull-back
         "colorchannelmixer=gr=0.04:gg=0.95",
 
     # golden_hour_adventure: cinematic, earthy, fresh, slightly dreamy. For nature B-roll

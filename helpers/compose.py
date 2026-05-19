@@ -38,6 +38,11 @@ def _segment_filter(seg: dict, input_idx: int, label: str, target_w: int, target
     grade_chain = GRADE_PRESETS.get(seg.get("grade", "neutral_punch"), "")
     grade_part = f",{grade_chain}" if grade_chain else ""
 
+    # Speed: <1.0 = slow-mo, >1.0 = speed-up. Applied as setpts=PTS/speed after trim.
+    # Audio speed must be matched separately via atempo (handled in the audio chain).
+    speed = float(seg.get("speed", 1.0))
+    speed_part = f",setpts=PTS/{speed}" if speed != 1.0 else ""
+
     # Zoom ramp: zoom_from → zoom_to over the segment duration, anchored on a point in
     # the scaled-source frame. Uses zoompan. If only static `zoom` (or `scale_height`) is
     # given, skip ramp.
@@ -71,14 +76,14 @@ def _segment_filter(seg: dict, input_idx: int, label: str, target_w: int, target
         y_expr = f"ih*{ay}*(1-1/zoom)"
         # Build with zoompan after scaling base; output sized crop_w × crop_h
         return (
-            f"[{input_idx}:v]trim={seg['src_in']}:{seg['src_out']},setpts=PTS-STARTPTS,"
+            f"[{input_idx}:v]trim={seg['src_in']}:{seg['src_out']},setpts=PTS-STARTPTS{speed_part},"
             f"scale=-2:{H}:flags=lanczos,setsar=1,"
             f"zoompan=z='{zoom_expr}':x='{x_expr}':y='{y_expr}':d=1:fps={fps}:s={crop_w}x{crop_h},"
             f"setsar=1{grade_part},format=yuv420p[{label}];"
         )
 
     return (
-        f"[{input_idx}:v]trim={seg['src_in']}:{seg['src_out']},setpts=PTS-STARTPTS,"
+        f"[{input_idx}:v]trim={seg['src_in']}:{seg['src_out']},setpts=PTS-STARTPTS{speed_part},"
         f"scale=-2:{H}:flags=lanczos,crop={crop_w}:{crop_h},setsar=1{grade_part},"
         f"format=yuv420p[{label}];"
     )
@@ -279,6 +284,25 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
     voice_idx = idx_of[audio["voice_input"]]
     voice_loud = audio.get("voice_loudnorm_I", -14)
 
+    # Match audio speed to video speed if all voice-input segments share one speed.
+    voice_speeds = [
+        float(s.get("speed", 1.0))
+        for track in tracks for s in track["segments"]
+        if s["input"] == audio["voice_input"]
+    ]
+    audio_speed = voice_speeds[0] if voice_speeds and len(set(voice_speeds)) == 1 else 1.0
+    speed_audio_part = ""
+    if audio_speed != 1.0:
+        # atempo per-call range is [0.5, 2.0]; chain multiple calls for outside that range.
+        s = audio_speed
+        atempo_chain: list[str] = []
+        while s < 0.5:
+            atempo_chain.append("atempo=0.5"); s /= 0.5
+        while s > 2.0:
+            atempo_chain.append("atempo=2.0"); s /= 2.0
+        atempo_chain.append(f"atempo={s}")
+        speed_audio_part = "," + ",".join(atempo_chain)
+
     audio_parts: list[str] = []
     if audio.get("music_input"):
         music_idx = idx_of[audio["music_input"]]
@@ -286,7 +310,7 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
         music_start = audio.get("music_start", 0)
         sc = audio.get("sidechain", {"threshold": 0.04, "ratio": 10, "attack": 10, "release": 400})
         audio_parts.append(
-            f"[{voice_idx}:a]highpass=f=80,loudnorm=I={voice_loud}:LRA=11:TP=-1.5[voice];"
+            f"[{voice_idx}:a]highpass=f=80{speed_audio_part},loudnorm=I={voice_loud}:LRA=11:TP=-1.5[voice];"
             f"[voice]asplit=2[voice_sc][voice_mix];"
             f"[{music_idx}:a]atrim=start={music_start}:duration={duration},asetpts=PTS-STARTPTS,"
             f"loudnorm=I={music_loud}:LRA=11:TP=-3[music_norm];"
@@ -298,7 +322,7 @@ def build(edl_path: Path, out: Path | None = None) -> Path:
         )
     else:
         audio_parts.append(
-            f"[{voice_idx}:a]highpass=f=80,loudnorm=I={voice_loud}:LRA=11:TP=-1.5,"
+            f"[{voice_idx}:a]highpass=f=80{speed_audio_part},loudnorm=I={voice_loud}:LRA=11:TP=-1.5,"
             f"afade=t=in:st=0:d={audio.get('fade_in', 0.3)},"
             f"afade=t=out:st={fade_out_start}:d={audio.get('fade_out', 1.0)}[aout]"
         )
